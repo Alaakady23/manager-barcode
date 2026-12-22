@@ -115,6 +115,9 @@ jobs:
           $fake = [ordered]@{ version = '99.99.99'; channel = $env:CHANNEL; sha256 = $sha } | ConvertTo-Json
           Set-Content -LiteralPath (Join-Path $serve 'version.json') -Value $fake -Encoding UTF8
 
+          # a business file that ended up inside app\ must survive the swap
+          Set-Content -LiteralPath (Join-Path $dir 'app\test-business.manager') -Value 'data' -Encoding ASCII
+
           $http = Start-Process -FilePath 'python' -ArgumentList '-m', 'http.server', '8123', '--directory', $serve -PassThru -WindowStyle Hidden
           Start-Sleep -Seconds 3
           & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'updater.ps1') -UpdateOnly -VersionUrl 'http://127.0.0.1:8123/version.json' -ZipUrl 'http://127.0.0.1:8123/app.zip'
@@ -126,6 +129,7 @@ jobs:
           if ($now -ne '99.99.99') { $problems += "version after update is $now" }
           if (-not (Test-Path (Join-Path $dir 'app\updater-marker.txt'))) { $problems += 'new files were not installed' }
           if (-not (Test-Path (Join-Path $dir 'app.old\ManagerServer.exe'))) { $problems += 'app.old backup missing' }
+          if (-not (Test-Path (Join-Path $dir 'app\test-business.manager'))) { $problems += 'a file kept inside app was lost by the update' }
           if ($problems.Count -gt 0) { throw ('update checks failed: ' + ($problems -join '; ')) }
           Write-Host 'update checks OK'
 
