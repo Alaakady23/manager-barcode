@@ -192,8 +192,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'version.json upload failed' }
 
           Write-Host '--- verifying the published channel'
-          $published = (Invoke-WebRequest -Uri "$base/version.json" -UseBasicParsing -Headers @{ 'Cache-Control' = 'no-cache' }).Content | ConvertFrom-Json
+          # a fresh asset can take a few seconds to appear on the download url
+          $published = $null
+          for ($i = 0; $i -lt 12; $i++) {
+            Start-Sleep -Seconds 5
+            try {
+              $raw = (Invoke-WebRequest -Uri "$base/version.json" -UseBasicParsing -Headers @{ 'Cache-Control' = 'no-cache' }).Content
+              $candidate = $raw | ConvertFrom-Json
+              if ($candidate.version) { $published = $candidate; break }
+            } catch {
+              Write-Host ('still waiting for version.json: ' + $_.Exception.Message)
+            }
+          }
+          if (-not $published) { throw 'version.json did not appear on the release' }
           if ($published.version -ne $env:VERSION) { throw "published version is $($published.version)" }
-          $head = Invoke-WebRequest -Uri "$base/Manager-Barcode-Setup.exe" -UseBasicParsing -Method Head
-          if ($head.StatusCode -ne 200) { throw 'setup url is not reachable' }
+
+          $ok = $false
+          for ($i = 0; $i -lt 12; $i++) {
+            try {
+              $head = Invoke-WebRequest -Uri "$base/Manager-Barcode-Setup.exe" -UseBasicParsing -Method Head
+              if ($head.StatusCode -eq 200) { $ok = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $ok) { throw 'the setup url is not reachable' }
           Write-Host ("published " + $published.version + " on " + $tag + " sha256=" + $published.sha256)
