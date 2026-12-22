@@ -196,28 +196,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'version.json upload failed' }
 
           Write-Host '--- verifying the published channel'
-          # a fresh asset can take a few seconds to appear on the download url
+          # curl handles the release redirect and the binary body; a fresh asset can
+          # take a few seconds to appear, so retry
           $published = $null
           for ($i = 0; $i -lt 12; $i++) {
             Start-Sleep -Seconds 5
-            try {
-              $raw = (Invoke-WebRequest -Uri "$base/version.json" -UseBasicParsing -Headers @{ 'Cache-Control' = 'no-cache' }).Content
-              $candidate = $raw | ConvertFrom-Json
-              if ($candidate.version) { $published = $candidate; break }
-            } catch {
-              Write-Host ('still waiting for version.json: ' + $_.Exception.Message)
+            & curl.exe -sSL -H 'Cache-Control: no-cache' -o published-version.json "$base/version.json"
+            if (Test-Path published-version.json) {
+              try {
+                $candidate = Get-Content -LiteralPath published-version.json -Raw | ConvertFrom-Json
+                if ($candidate.version) { $published = $candidate; break }
+              } catch {
+                Write-Host ('version.json is not json yet: ' + $_.Exception.Message)
+              }
             }
           }
           if (-not $published) { throw 'version.json did not appear on the release' }
           if ($published.version -ne $env:VERSION) { throw "published version is $($published.version)" }
 
-          $ok = $false
-          for ($i = 0; $i -lt 12; $i++) {
-            try {
-              $head = Invoke-WebRequest -Uri "$base/Manager-Barcode-Setup.exe" -UseBasicParsing -Method Head
-              if ($head.StatusCode -eq 200) { $ok = $true; break }
-            } catch { }
-            Start-Sleep -Seconds 5
-          }
-          if (-not $ok) { throw 'the setup url is not reachable' }
+          & curl.exe -sSL -o setup-check.exe "$base/Manager-Barcode-Setup.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'could not download the published setup' }
+          $localSetup = Get-Item 'installer\dist\Manager-Barcode-Setup.exe'
+          $remoteSetup = Get-Item 'setup-check.exe'
+          Write-Host ("setup size local=" + $localSetup.Length + " published=" + $remoteSetup.Length)
+          if ($remoteSetup.Length -ne $localSetup.Length) { throw 'the published setup does not match the built one' }
           Write-Host ("published " + $published.version + " on " + $tag + " sha256=" + $published.sha256)
