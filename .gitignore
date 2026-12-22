@@ -1,0 +1,5 @@
+payload/
+base.zip
+*.zip
+installer/dist/
+installer/manifest.txt
